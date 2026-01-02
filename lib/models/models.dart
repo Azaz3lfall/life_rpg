@@ -101,3 +101,17 @@ class Goal {
 
   String? linkedTag;
 }
+
+// ==========================================
+// G. GRIMOIRE (Diário de Voz/Texto)
+// ==========================================
+@collection
+class GrimoireEntry {
+  Id id = Isar.autoIncrement;
+
+  late String title;
+  String? content;
+
+  String? audioPath; // Caminho local do arquivo .m4a
+  late DateTime date;
+}

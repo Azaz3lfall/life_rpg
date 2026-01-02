@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar/isar.dart';
-import '../main.dart';
+import 'isar_provider.dart';
 import '../models/models.dart';
 
 // --- TRANSACTION CONTROLLER ---
@@ -44,7 +44,11 @@ class TransactionNotifier
       // 2. Update Player Wealth
       final player = await isar.players.where().findFirst();
       if (player != null) {
-        player.totalWealth += amount;
+        // Safe update: handle NaN
+        double currentWealth = player.totalWealth.isNaN
+            ? 0.0
+            : player.totalWealth;
+        player.totalWealth = currentWealth + amount;
         await isar.players.put(player);
       }
     });

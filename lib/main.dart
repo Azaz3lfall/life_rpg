@@ -4,16 +4,18 @@ import 'package:isar/isar.dart';
 import 'package:path_provider/path_provider.dart';
 import 'models/models.dart';
 import 'screens/dashboard_screen.dart';
+import 'providers/isar_provider.dart';
 
-// 1. Criamos uma variável global ou um Provider para o Isar.
-// Usar um Provider sobrescrevível no main é uma prática sólida.
-final isarProvider = Provider<Isar>((ref) {
-  throw UnimplementedError('Isar não foi inicializado ainda.');
-});
+// isarProvider agora está em providers/isar_provider.dart
+
+import 'package:intl/date_symbol_data_local.dart';
 
 void main() async {
   // Garante que a engine do Flutter esteja pronta antes de chamar código nativo
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Inicializa dados de formatação de data para a localidade padrão (e pt_BR)
+  await initializeDateFormatting();
 
   // 2. Descobre onde salvar o banco de dados no dispositivo (Android/iOS)
   final dir = await getApplicationDocumentsDirectory();
@@ -27,6 +29,7 @@ void main() async {
       RewardSchema,
       GemTransactionSchema,
       GoalSchema,
+      GrimoireEntrySchema,
     ],
     directory: dir.path,
     inspector: true, // Permite ver o DB em tempo real no PC (ótimo para debug)

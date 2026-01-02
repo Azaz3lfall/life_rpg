@@ -12,6 +12,8 @@ import '../widgets/mission_card.dart';
 import '../widgets/habit_card.dart';
 import '../widgets/reward_card.dart';
 import '../screens/treasury_screen.dart';
+import '../screens/mission_history_screen.dart';
+import '../screens/grimoire_screen.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -50,6 +52,34 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       appBar: AppBar(
         title: const Text('Character Sheet'),
         centerTitle: true,
+        actions: [
+          // Grimoire Button (Visible Always)
+          IconButton(
+            icon: const Icon(Icons.menu_book), // Book icon for Grimoire
+            tooltip: 'O Grimório',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const GrimoireScreen()),
+              );
+            },
+          ),
+
+          // Show History button only on Missions Tab (Index 0)
+          if (_tabController.index == 0)
+            IconButton(
+              icon: const Icon(Icons.history_edu),
+              tooltip: 'Histórico de Missões',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MissionHistoryScreen(),
+                  ),
+                );
+              },
+            ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [

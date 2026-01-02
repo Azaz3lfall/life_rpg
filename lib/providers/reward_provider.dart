@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar/isar.dart';
-import '../main.dart'; // For isarProvider
+import 'isar_provider.dart'; // For isarProvider
 import '../models/models.dart';
 import 'player_provider.dart';
 

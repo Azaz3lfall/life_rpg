@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar/isar.dart';
-import '../main.dart';
+import 'isar_provider.dart';
 import '../models/models.dart';
 
 // Provides the current player from the database
@@ -33,14 +33,28 @@ class PlayerNotifier extends StateNotifier<AsyncValue<void>> {
         await isar.players.put(newPlayer);
       });
     } else {
-      // MIGRATION: Fix existing players with 0 HP
+      // MIGRATION: Fix existing players with 0 HP or NaN Wealth
       final player = await isar.players.where().findFirst();
-      if (player != null && player.maxHP <= 0.1) {
-        await isar.writeTxn(() async {
+      if (player != null) {
+        bool needsUpdate = false;
+
+        if (player.maxHP <= 0.1 || player.maxHP.isNaN) {
           player.maxHP = 100.0;
           player.currentHP = 100.0;
-          await isar.players.put(player);
-        });
+          needsUpdate = true;
+        }
+
+        // Fix NaN Wealth
+        if (player.totalWealth.isNaN) {
+          player.totalWealth = 0.0;
+          needsUpdate = true;
+        }
+
+        if (needsUpdate) {
+          await isar.writeTxn(() async {
+            await isar.players.put(player);
+          });
+        }
       }
     }
 
