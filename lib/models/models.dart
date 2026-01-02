@@ -7,48 +7,37 @@ part 'models.g.dart';
 // ==========================================
 @collection
 class Player {
-  Id id =
-      Isar.autoIncrement; // ID único (só teremos 1 player, mas o Isar exige)
+  Id id = Isar.autoIncrement;
 
   int currentLevel = 1;
 
   double currentXP = 0.0;
 
-  // Getter calculado: não vai pro banco, é lógica de negócio
-  // Ex: Nível 1 precisa de 100XP, Nível 2 precisa de 200XP...
   @ignore
   double get xpToNextLevel => currentLevel * 100.0;
 
   int coins = 0; // Moedas para gastar na loja
 
   double currentHP = 100.0;
-
   double maxHP = 100.0;
+
+  // --- TESOURARIA (Phase 2) ---
+  double totalWealth = 0.0; // Patrimônio Acumulado (Gemas Reais)
 }
 
 // ==========================================
 // B. MISSION (Missões do Dia)
 // ==========================================
-
-enum MissionType {
-  Main, // Ouro: 25c
-  Secondary, // Ouro: 15c
-  Bonus, // Ouro: 10c
-}
+enum MissionType { Main, Secondary, Bonus }
 
 @collection
 class Mission {
   Id id = Isar.autoIncrement;
-
   late String title;
-
   @enumerated
-  late MissionType type; // Salva como index (0, 1, 2) no banco pra ser rápido
-
+  late MissionType type;
   bool isCompleted = false;
-
-  late DateTime
-  date; // Importante para filtrar: "Mostrar missões onde date == hoje"
+  late DateTime date;
 }
 
 // ==========================================
@@ -57,19 +46,11 @@ class Mission {
 @collection
 class Habit {
   Id id = Isar.autoIncrement;
-
   late String title;
-
-  int xpReward = 10; // Padrão: ganha 10 XP
-
-  int xpPenalty = 20; // Padrão: perde 20 XP (O dobro, regra anti-preguiça)
-
-  bool isPositive =
-      true; // True = Quero fazer (beber água); False = Quero evitar (fumar)
-
-  int currentStreak = 0; // Dias seguidos fazendo
-
-  // Data da última vez que foi completado (para calcular o streak)
+  int xpReward = 10;
+  int xpPenalty = 20;
+  bool isPositive = true;
+  int currentStreak = 0;
   DateTime? lastCompletedDate;
 }
 
@@ -79,12 +60,44 @@ class Habit {
 @collection
 class Reward {
   Id id = Isar.autoIncrement;
-
   late String title;
-
   int cost = 50;
+  bool isLootBox = false;
+  List<String>? lootBoxItems;
+}
 
-  bool isLootBox = false; // Se true, é sorteio
+// ==========================================
+// E. GEM TRANSACTION (Tesouraria)
+// ==========================================
+enum TransactionType { Expense, Income, Investment }
 
-  List<String>? lootBoxItems; // Itens possíveis dentro da caixa
+@collection
+class GemTransaction {
+  Id id = Isar.autoIncrement;
+  late String title;
+  late double amount; // +Positivo ou -Negativo
+  late DateTime date;
+
+  @enumerated
+  TransactionType type = TransactionType.Expense;
+}
+
+// ==========================================
+// F. GOAL (Metas de Longo Prazo)
+// ==========================================
+@collection
+class Goal {
+  Id id = Isar.autoIncrement;
+
+  late String title; // Ex: "Comprar Gemini Advanced"
+  String? description;
+
+  double targetValue = 100.0;
+  double currentValue = 0.0;
+
+  late String unit; // "R$", "%", "Kg", "Livros"
+
+  bool isCompleted = false;
+
+  String? linkedTag;
 }

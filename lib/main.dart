@@ -20,7 +20,14 @@ void main() async {
 
   // 3. Abre o banco de dados com os schemas definidos
   final isar = await Isar.open(
-    [PlayerSchema, MissionSchema, HabitSchema, RewardSchema],
+    [
+      PlayerSchema,
+      MissionSchema,
+      HabitSchema,
+      RewardSchema,
+      GemTransactionSchema,
+      GoalSchema,
+    ],
     directory: dir.path,
     inspector: true, // Permite ver o DB em tempo real no PC (ótimo para debug)
   );
