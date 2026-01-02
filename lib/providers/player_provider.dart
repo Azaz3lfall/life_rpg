@@ -32,9 +32,6 @@ class PlayerNotifier extends StateNotifier<AsyncValue<void>> {
       await isar.writeTxn(() async {
         await isar.players.put(newPlayer);
       });
-
-      // Seed Habits
-      await seedVitalityHabits(isar);
     } else {
       // MIGRATION: Fix existing players with 0 HP
       final player = await isar.players.where().findFirst();
@@ -44,10 +41,11 @@ class PlayerNotifier extends StateNotifier<AsyncValue<void>> {
           player.currentHP = 100.0;
           await isar.players.put(player);
         });
-        // Also ensure habits are seeded for existing users
-        await seedVitalityHabits(isar);
       }
     }
+
+    // Always ensure habits are seeded
+    await seedVitalityHabits(isar);
   }
 
   Future<void> addXP(double amount) async {
@@ -85,27 +83,21 @@ class PlayerNotifier extends StateNotifier<AsyncValue<void>> {
     }
   }
 
-  // Função para popular o banco se estiver vazio
+  // Função para popular o banco se estiver vazio ou com falta de vitais
   Future<void> seedVitalityHabits(Isar isar) async {
-    final count = await isar.habits.count();
-    if (count > 0) return; // Já tem dados, não faz nada
-
     final vitalHabits = [
       // 1. O Básico da Sobrevivência
       Habit()
         ..title = "💧 Beber 2L de Água"
         ..xpReward = 15
-        ..xpPenalty =
-            30 // Punição Dobrada: Se não beber, dor de cabeça na certa
+        ..xpPenalty = 30
         ..isPositive = true,
 
-      // 2. O Sono Reparador (Crítico para quem tem 5 filhos)
+      // 2. O Sono Reparador
       Habit()
         ..title = "💤 Dormir antes das 23h"
-        ..xpReward =
-            50 // Recompensa Alta: Isso muda seu dia
-        ..xpPenalty =
-            100 // Punição Severa: Se dormir tarde, amanhã é lixo
+        ..xpReward = 50
+        ..xpPenalty = 100
         ..isPositive = true,
 
       // 3. O Buff de Movimento
@@ -115,17 +107,25 @@ class PlayerNotifier extends StateNotifier<AsyncValue<void>> {
         ..xpPenalty = 40
         ..isPositive = true,
 
-      // 4. O Veneno (Hábito Negativo para evitar)
+      // 4. O Veneno
       Habit()
         ..title = "🍔 Fast Food / Açúcar Exagerado"
         ..xpReward = 0
-        ..xpPenalty =
-            60 // Comeu lixo? Perde XP na hora.
+        ..xpPenalty = 60
         ..isPositive = false,
     ];
 
     await isar.writeTxn(() async {
-      await isar.habits.putAll(vitalHabits);
+      // Obter todos os hábitos existentes para verificar por título
+      final existingHabits = await isar.habits.where().findAll();
+
+      for (final vital in vitalHabits) {
+        // Verifica se já existe um hábito com o mesmo título
+        final exists = existingHabits.any((h) => h.title == vital.title);
+        if (!exists) {
+          await isar.habits.put(vital);
+        }
+      }
     });
   }
 }

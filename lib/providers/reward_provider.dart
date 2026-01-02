@@ -78,6 +78,13 @@ class RewardController extends AsyncNotifier<void> {
       await isar.rewards.delete(reward.id);
     });
   }
+
+  Future<void> editReward(Reward reward) async {
+    final isar = ref.read(isarProvider);
+    await isar.writeTxn(() async {
+      await isar.rewards.put(reward);
+    });
+  }
 }
 
 final rewardControllerProvider = AsyncNotifierProvider<RewardController, void>(

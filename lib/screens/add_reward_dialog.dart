@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/reward_provider.dart';
+import '../models/models.dart';
 
 class AddRewardDialog extends ConsumerStatefulWidget {
-  const AddRewardDialog({super.key});
+  final Reward? rewardToEdit;
+  const AddRewardDialog({super.key, this.rewardToEdit});
 
   @override
   ConsumerState<AddRewardDialog> createState() => _AddRewardDialogState();
@@ -16,9 +18,26 @@ class _AddRewardDialogState extends ConsumerState<AddRewardDialog> {
   final _lootItemsController = TextEditingController(); // Comma separated
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.rewardToEdit != null) {
+      _titleController.text = widget.rewardToEdit!.title;
+      _costController.text = widget.rewardToEdit!.cost.toString();
+      _isLootBox = widget.rewardToEdit!.isLootBox;
+      if (widget.rewardToEdit!.lootBoxItems != null) {
+        _lootItemsController.text = widget.rewardToEdit!.lootBoxItems!.join(
+          ', ',
+        );
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Novo Item da Loja'),
+      title: Text(
+        widget.rewardToEdit != null ? 'Editar Item' : 'Novo Item da Loja',
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -85,18 +104,32 @@ class _AddRewardDialogState extends ConsumerState<AddRewardDialog> {
                     .toList();
               }
 
-              ref
-                  .read(rewardControllerProvider.notifier)
-                  .addReward(
-                    title,
-                    cost,
-                    isLootBox: _isLootBox,
-                    lootBoxItems: lootItems,
-                  );
+              if (widget.rewardToEdit != null) {
+                // EDIT
+                final updatedReward = widget.rewardToEdit!
+                  ..title = title
+                  ..cost = cost
+                  ..isLootBox = _isLootBox
+                  ..lootBoxItems = lootItems;
+
+                ref
+                    .read(rewardControllerProvider.notifier)
+                    .editReward(updatedReward);
+              } else {
+                // ADD
+                ref
+                    .read(rewardControllerProvider.notifier)
+                    .addReward(
+                      title,
+                      cost,
+                      isLootBox: _isLootBox,
+                      lootBoxItems: lootItems,
+                    );
+              }
               Navigator.pop(context);
             }
           },
-          child: const Text('Adicionar'),
+          child: Text(widget.rewardToEdit != null ? 'Salvar' : 'Adicionar'),
         ),
       ],
     );

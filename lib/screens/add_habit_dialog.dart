@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/habit_provider.dart';
+import '../models/models.dart';
 
 class AddHabitDialog extends ConsumerStatefulWidget {
-  const AddHabitDialog({super.key});
+  final Habit? habitToEdit;
+  const AddHabitDialog({super.key, this.habitToEdit});
 
   @override
   ConsumerState<AddHabitDialog> createState() => _AddHabitDialogState();
@@ -15,9 +17,20 @@ class _AddHabitDialogState extends ConsumerState<AddHabitDialog> {
   double _difficulty = 1.0; // Multiplier for XP
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.habitToEdit != null) {
+      _titleController.text = widget.habitToEdit!.title;
+      _isPositive = widget.habitToEdit!.isPositive;
+      // Reverse engineer difficulty from reward? 10 * diff = reward
+      _difficulty = (widget.habitToEdit!.xpReward / 10).clamp(0.5, 2.5);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Novo Hábito'),
+      title: Text(widget.habitToEdit != null ? 'Editar Hábito' : 'Novo Hábito'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -78,18 +91,32 @@ class _AddHabitDialogState extends ConsumerState<AddHabitDialog> {
         ElevatedButton(
           onPressed: () {
             if (_titleController.text.isNotEmpty) {
-              ref
-                  .read(habitControllerProvider.notifier)
-                  .addHabit(
-                    _titleController.text,
-                    isPositive: _isPositive,
-                    reward: (10 * _difficulty).round(),
-                    penalty: (20 * _difficulty).round(),
-                  );
+              if (widget.habitToEdit != null) {
+                // EDIT
+                final updatedHabit = widget.habitToEdit!
+                  ..title = _titleController.text
+                  ..isPositive = _isPositive
+                  ..xpReward = (10 * _difficulty).round()
+                  ..xpPenalty = (20 * _difficulty).round();
+
+                ref
+                    .read(habitControllerProvider.notifier)
+                    .editHabit(updatedHabit);
+              } else {
+                // ADD
+                ref
+                    .read(habitControllerProvider.notifier)
+                    .addHabit(
+                      _titleController.text,
+                      isPositive: _isPositive,
+                      reward: (10 * _difficulty).round(),
+                      penalty: (20 * _difficulty).round(),
+                    );
+              }
               Navigator.pop(context);
             }
           },
-          child: const Text('Criar'),
+          child: Text(widget.habitToEdit != null ? 'Salvar' : 'Criar'),
         ),
       ],
     );

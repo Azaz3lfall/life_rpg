@@ -4,7 +4,8 @@ import '../models/models.dart';
 import '../providers/mission_provider.dart';
 
 class AddMissionDialog extends ConsumerStatefulWidget {
-  const AddMissionDialog({super.key});
+  final Mission? missionToEdit;
+  const AddMissionDialog({super.key, this.missionToEdit});
 
   @override
   ConsumerState<AddMissionDialog> createState() => _AddMissionDialogState();
@@ -15,9 +16,20 @@ class _AddMissionDialogState extends ConsumerState<AddMissionDialog> {
   MissionType _selectedType = MissionType.Main;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.missionToEdit != null) {
+      _titleController.text = widget.missionToEdit!.title;
+      _selectedType = widget.missionToEdit!.type;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Nova Missão'),
+      title: Text(
+        widget.missionToEdit != null ? 'Editar Missão' : 'Nova Missão',
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -31,11 +43,6 @@ class _AddMissionDialogState extends ConsumerState<AddMissionDialog> {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<MissionType>(
-            // value: _selectedType, // Remove this if you want to use state variable, but usually value is correct for controlled component.
-            // Wait, warning says 'value' is deprecated? No, 'initialValue' is for FormField only if not controlled.
-            // Actually, DropdownButtonFormField 'value' is NOT deprecated in recent Flutter.
-            // The analyzer said: 'value' is deprecated ... Use initialValue instead.
-            // This is strange for a controlled field. But let's follow advice if it's a FormField.
             value: _selectedType,
             decoration: const InputDecoration(labelText: 'Tipo de Missão'),
             items: MissionType.values.map((type) {
@@ -62,13 +69,25 @@ class _AddMissionDialogState extends ConsumerState<AddMissionDialog> {
         ElevatedButton(
           onPressed: () {
             if (_titleController.text.isNotEmpty) {
-              ref
-                  .read(missionControllerProvider.notifier)
-                  .addMission(_titleController.text, _selectedType);
+              if (widget.missionToEdit != null) {
+                // EDIT
+                final updatedMission = widget.missionToEdit!
+                  ..title = _titleController.text
+                  ..type = _selectedType;
+
+                ref
+                    .read(missionControllerProvider.notifier)
+                    .editMission(updatedMission);
+              } else {
+                // ADD
+                ref
+                    .read(missionControllerProvider.notifier)
+                    .addMission(_titleController.text, _selectedType);
+              }
               Navigator.pop(context);
             }
           },
-          child: const Text('Adicionar'),
+          child: Text(widget.missionToEdit != null ? 'Salvar' : 'Adicionar'),
         ),
       ],
     );

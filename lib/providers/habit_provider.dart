@@ -113,6 +113,13 @@ class HabitController extends AsyncNotifier<void> {
       await isar.habits.delete(habit.id);
     });
   }
+
+  Future<void> editHabit(Habit habit) async {
+    final isar = ref.read(isarProvider);
+    await isar.writeTxn(() async {
+      await isar.habits.put(habit);
+    });
+  }
 }
 
 final habitControllerProvider = AsyncNotifierProvider<HabitController, void>(

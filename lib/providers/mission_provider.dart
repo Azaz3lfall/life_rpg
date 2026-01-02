@@ -79,6 +79,18 @@ class MissionNotifier extends StateNotifier<AsyncValue<void>> {
       await isar.missions.put(mission);
     });
   }
+
+  Future<void> deleteMission(Mission mission) async {
+    await isar.writeTxn(() async {
+      await isar.missions.delete(mission.id);
+    });
+  }
+
+  Future<void> editMission(Mission mission) async {
+    await isar.writeTxn(() async {
+      await isar.missions.put(mission);
+    });
+  }
 }
 
 final missionControllerProvider =
