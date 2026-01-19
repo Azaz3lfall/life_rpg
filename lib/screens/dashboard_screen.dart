@@ -1,19 +1,69 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:isar/isar.dart';
+import 'package:intl/intl.dart';
+
+import '../providers/isar_provider.dart';
+import '../models/models.dart';
 import '../providers/player_provider.dart';
-import '../providers/mission_provider.dart';
-import '../providers/habit_provider.dart';
-import '../providers/reward_provider.dart';
-import '../screens/add_mission_dialog.dart';
-import '../screens/add_habit_dialog.dart';
-import '../screens/add_reward_dialog.dart';
-import '../widgets/mission_card.dart';
-import '../widgets/habit_card.dart';
-import '../widgets/reward_card.dart';
-import '../screens/treasury_screen.dart';
-import '../screens/mission_history_screen.dart';
-import '../screens/grimoire_screen.dart';
+import 'habit_creation_screen.dart';
+import 'grimoire_screen.dart';
+import 'crystal_ball_screen.dart';
+// import 'avatar_selection_dialog.dart';
+
+import '../services/habit_service.dart';
+import 'shop_screen.dart';
+import 'inventory_screen.dart';
+import '../providers/financial_provider.dart';
+import 'about_screen.dart';
+
+import 'dungeon_creation_screen.dart';
+import 'active_dungeon_screen.dart';
+import '../providers/dungeon_provider.dart';
+
+import '../widgets/add_mission_dialog.dart';
+import 'profile_screen.dart'; // Import ProfileScreen
+
+// ==========================================
+// 📡 PROVIDERS (As Antenas do App)
+// ==========================================
+
+// 1. Ouve o Player (Sempre atualizado) - Reutilizar do player_provider
+// playerStreamProvider já está lá
+
+// 2. Ouve as Missões de HOJE
+final todaysMissionsProvider = StreamProvider<List<Mission>>((ref) async* {
+  final isar = ref.watch(isarProvider);
+  final today = DateUtils.dateOnly(DateTime.now());
+
+  // Query Complexa:
+  // 1. Missões de HOJE (Habit ou Avulsa)
+  // OU
+  // 2. Missões Avulsas (Sem Hábito) que estão atrasadas mas não venceram (expiryDate)
+  yield* isar.missions
+      .filter()
+      .group((q) => q.dateEqualTo(today).and().isCompletedEqualTo(false))
+      .or()
+      .group(
+        (q) => q
+            .originHabitIsNull() // É quest avulsa (One-off)
+            .and()
+            .isCompletedEqualTo(false) // Não completou
+            .and()
+            .group(
+              (q2) => q2
+                  .expiryDateIsNull() // Sem validade (Eterna até completar)
+                  .or()
+                  .expiryDateGreaterThan(today), // Validade ainda ok
+            ),
+      )
+      .sortByIsCompleted()
+      .thenByRankDesc()
+      .watch(fireImmediately: true);
+});
+
+// 📱 TELA PRINCIPAL (DASHBOARD)
+// ==========================================
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -22,298 +72,865 @@ class DashboardScreen extends ConsumerStatefulWidget {
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends ConsumerState<DashboardScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
-    _tabController.addListener(() {
-      setState(() {});
-    });
+    // Check for auto-closing monthly budget on init
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(playerControllerProvider.notifier).initPlayer();
+      ref.read(transactionControllerProvider.notifier).checkAutoClose();
     });
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final playerAsync = ref.watch(playerStreamProvider);
+    final missionsAsync = ref.watch(todaysMissionsProvider);
+    final diagnosisAsync = ref.watch(financialDiagnosisProvider);
+    final activeDungeon = ref.watch(activeDungeonProvider);
+
+    // Sincronizar classe social com Player (usando listen para não rebuildar)
+    ref.listen(financialDiagnosisProvider, (previous, next) {
+      next.whenData((diagnosis) {
+        // Sincronizar com player (opcional, pode ser feito em background)
+        // final socialClass = diagnosis.statusTitle;
+        // ref.read(playerControllerProvider.notifier).syncFinancialStatus(diagnosis.balance, socialClass);
+      });
+    });
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Character Sheet'),
-        centerTitle: true,
-        actions: [
-          // Grimoire Button (Visible Always)
-          IconButton(
-            icon: const Icon(Icons.menu_book), // Book icon for Grimoire
-            tooltip: 'O Grimório',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const GrimoireScreen()),
-              );
-            },
-          ),
+      backgroundColor: const Color(0xFF121212), // Fundo Dark
+      body: SafeArea(
+        child: Column(
+          children: [
+            // 1. HEADER (CHARACTER SHEET)
+            _buildCharacterHeader(context, ref, playerAsync, diagnosisAsync),
 
-          // Show History button only on Missions Tab (Index 0)
-          if (_tabController.index == 0)
-            IconButton(
-              icon: const Icon(Icons.history_edu),
-              tooltip: 'Histórico de Missões',
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const MissionHistoryScreen(),
+            // 2. TÍTULO DA SEÇÃO
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    "QUEST BOARD",
+                    style: TextStyle(
+                      fontFamily:
+                          'Press Start 2P', // Se tiver a fonte, senão usa padrão
+                      fontSize: 14,
+                      color: Colors.grey,
+                      letterSpacing: 1.2,
+                    ),
                   ),
-                );
-              },
+                  Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(
+                          Icons.menu_book,
+                          color: Colors.purpleAccent,
+                        ),
+                        iconSize: 20,
+                        tooltip: "Abrir Grimório",
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const GrimoireScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.backpack,
+                          color: Colors.blueAccent,
+                        ),
+                        iconSize: 20,
+                        tooltip: "Inventário",
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const InventoryScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.store, color: Colors.amber),
+                        iconSize: 20,
+                        tooltip: "Mercador",
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const ShopScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.visibility,
+                          color: Colors.cyanAccent,
+                        ),
+                        iconSize: 20,
+                        tooltip: "Bola de Cristal",
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const CrystalBallScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.info_outline,
+                          color: Colors.grey,
+                        ),
+                        iconSize: 20,
+                        tooltip: "Sobre",
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const AboutScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(text: 'MISSÕES', icon: Icon(Icons.check_circle_outline)),
-            Tab(text: 'HÁBITOS', icon: Icon(Icons.repeat)),
-            Tab(text: 'LOJA', icon: Icon(Icons.shopping_bag)),
-            Tab(text: 'GEMAS', icon: Icon(Icons.diamond)), // Treasury
-          ],
-        ),
-      ),
-      body: playerAsync.when(
-        data: (player) {
-          if (player == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return Column(
-            children: [
-              const SizedBox(height: 16),
-              // --- PLAYER STATS HEADER ---
-              Text(
-                'Nível ${player.currentLevel}',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ).animate().fade().scale(),
-              const SizedBox(height: 16),
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.black26,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: (player.currentHP < 50)
-                        ? Colors.redAccent.withOpacity(0.8)
-                        : Colors.white10,
-                    width: (player.currentHP < 50) ? 2.0 : 1.0,
-                  ),
-                  boxShadow: (player.currentHP < 50)
-                      ? [
-                          BoxShadow(
-                            color: Colors.red.withOpacity(0.3),
-                            blurRadius: 20,
-                            spreadRadius: 5,
-                          ),
-                        ]
-                      : [],
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      '${player.coins} Coins',
-                      style: const TextStyle(
-                        color: Color(0xFFFFD700),
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
+
+            // Sub-Header (Date & Refresh)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.purpleAccent.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Colors.purpleAccent.withOpacity(0.3),
                       ),
                     ),
-                    const SizedBox(height: 12),
-
-                    // --- HP BAR ---
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    child: Row(
                       children: [
                         const Icon(
-                          Icons.favorite,
-                          color: Colors.redAccent,
-                          size: 20,
+                          Icons.calendar_today,
+                          size: 14,
+                          color: Colors.purpleAccent,
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          'Vitalidade: ${(player.currentHP.isFinite) ? player.currentHP.toInt() : 0} / ${(player.maxHP.isFinite && player.maxHP > 0) ? player.maxHP.toInt() : 100}',
+                          "HOJE: ${DateFormat('dd/MM').format(DateTime.now())}",
                           style: const TextStyle(
+                            color: Colors.purpleAccent,
                             fontWeight: FontWeight.bold,
-                            color: Colors.redAccent,
+                            fontSize: 12,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    SizedBox(
-                      width: 250,
-                      child: LinearProgressIndicator(
-                        value: () {
-                          final hp = player.currentHP.isFinite
-                              ? player.currentHP
-                              : 0.0;
-                          final max =
-                              (player.maxHP.isFinite && player.maxHP > 0)
-                              ? player.maxHP
-                              : 100.0;
-                          return (hp / max).clamp(0.0, 1.0);
-                        }(),
-                        backgroundColor: Colors.grey[800],
-                        color: Colors.redAccent,
-                        minHeight: 10,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // --- XP BAR ---
-                    Text('XP: ${player.currentXP} / ${player.xpToNextLevel}'),
-                    SizedBox(
-                      width: 200,
-                      child: LinearProgressIndicator(
-                        value: (player.xpToNextLevel <= 0)
-                            ? 0
-                            : (player.currentXP / player.xpToNextLevel).clamp(
-                                0.0,
-                                1.0,
-                              ),
-                        backgroundColor: Colors.grey[800],
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.refresh, color: Colors.grey),
+                    iconSize: 18,
+                    tooltip: "Forçar atualização de missões",
+                    onPressed: () async {
+                      final isar = ref.read(isarProvider);
+                      await HabitService(isar).generateDailyMissions();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Protocolos verificados!'),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
+            ),
 
-              // --- TABS CONTENT ---
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    // TAB 1: MISSIONS
-                    Consumer(
-                      builder: (context, ref, child) {
-                        final missionsAsync = ref.watch(missionsStreamProvider);
-                        return missionsAsync.when(
-                          data: (missions) {
-                            if (missions.isEmpty) {
-                              return const Center(
-                                child: Text('Nenhuma missão hoje.'),
-                              );
-                            }
-                            return ListView.builder(
-                              itemCount: missions.length,
-                              itemBuilder: (ctx, i) =>
-                                  MissionCard(mission: missions[i]),
-                            );
-                          },
-                          loading: () =>
-                              const Center(child: CircularProgressIndicator()),
-                          error: (e, s) => Center(child: Text('Erro: $e')),
-                        );
-                      },
+            // 3. LISTA DE MISSÕES
+            Expanded(
+              child: missionsAsync.when(
+                data: (missions) {
+                  if (missions.isEmpty) {
+                    return _buildEmptyState();
+                  }
+                  return _buildTimelineList(context, ref, missions);
+                },
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (err, stack) => Center(child: Text('Erro: $err')),
+              ),
+            ),
+          ],
+        ),
+      ),
+
+      // BOTÃO DE CRIAR NOVO HÁBITO
+      floatingActionButton: FloatingActionButton(
+        heroTag: "dashboard_fab",
+        backgroundColor: const Color(0xFFBB86FC),
+        child: const Icon(Icons.add, color: Colors.black),
+        onPressed: () {
+          showModalBottomSheet(
+            context: context,
+            backgroundColor: const Color(0xFF1E1E1E),
+            builder: (context) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.repeat, color: Colors.purpleAccent),
+                  title: const Text(
+                    "Novo Hábito (Recorrente)",
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const HabitCreationScreen(),
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.flash_on, color: Colors.redAccent),
+                  title: const Text(
+                    "Quest Avulsa / Urgente",
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    showDialog(
+                      context: context,
+                      builder: (_) => const AddMissionDialog(),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.castle, color: Colors.redAccent),
+                  title: const Text(
+                    "Criar Dungeon (Raid)",
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const DungeonCreationScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // --- WIDGETS AUXILIARES ---
+
+  Widget _buildCharacterHeader(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<Player?> playerAsync,
+    AsyncValue<FinancialDiagnosis> diagnosisAsync,
+  ) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E1E1E), // Fallback color
+        borderRadius: const BorderRadius.only(
+          bottomLeft: Radius.circular(30),
+          bottomRight: Radius.circular(30),
+        ),
+        image: playerAsync.value?.backgroundPath != null
+            ? DecorationImage(
+                image: AssetImage(playerAsync.value!.backgroundPath!),
+                fit: BoxFit.cover,
+                colorFilter: ColorFilter.mode(
+                  Colors.black.withOpacity(0.3), // Darken for text readability
+                  BlendMode.darken,
+                ),
+              )
+            : null,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.5),
+            blurRadius: 10,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: playerAsync.when(
+        data: (player) {
+          if (player == null)
+            return _buildCreatePlayerButton(context); // Se não tem player, cria
+
+          // Cálculo da % da barra de XP
+          final xpPercent = (player.currentXP / player.xpToNextLevel).clamp(
+            0.0,
+            1.0,
+          );
+
+          return Column(
+            children: [
+              // Avatar e Nome
+              Row(
+                children: [
+                  GestureDetector(
+                    onTap: () {
+                      // Go to Profile instead of simple dialog
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ProfileScreen(),
+                        ),
+                      );
+                    },
+                    child: CircleAvatar(
+                      radius: 30,
+                      backgroundColor: player.avatarColor != null
+                          ? Color(
+                              int.parse(
+                                    player.avatarColor!.replaceFirst('#', ''),
+                                    radix: 16,
+                                  ) +
+                                  0xFF000000,
+                            )
+                          : Colors.purple,
+                      backgroundImage: player.avatarPath != null
+                          ? AssetImage(player.avatarPath!)
+                          : null,
+                      child: player.avatarPath == null
+                          ? const Icon(
+                              Icons.person,
+                              size: 30,
+                              color: Colors.white,
+                            )
+                          : null,
                     ),
-
-                    // TAB 2: HABITS
-                    Consumer(
-                      builder: (context, ref, child) {
-                        final habitsAsync = ref.watch(habitsStreamProvider);
-                        return habitsAsync.when(
-                          data: (habits) {
-                            if (habits.isEmpty) {
-                              return const Center(
-                                child: Text('Nenhum hábito rastreado.'),
-                              );
-                            }
-                            return ListView.builder(
-                              itemCount: habits.length,
-                              itemBuilder: (ctx, i) =>
-                                  HabitCard(habit: habits[i]),
-                            );
-                          },
-                          loading: () =>
-                              const Center(child: CircularProgressIndicator()),
-                          error: (e, s) => Center(child: Text('Erro: $e')),
-                        );
-                      },
+                  ),
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          player.name,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        // Status Display: Nível + Classe Social + Título
+                        Row(
+                          children: [
+                            Text(
+                              "Nível ${player.level}",
+                              style: const TextStyle(color: Colors.grey),
+                            ),
+                            // Classe Social (do diagnóstico financeiro)
+                            diagnosisAsync.whenData((diagnosis) {
+                                  final socialClass = diagnosis.statusTitle;
+                                  return Row(
+                                    children: [
+                                      const Text(
+                                        " • ",
+                                        style: TextStyle(color: Colors.grey),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: _getClassColor(
+                                            socialClass,
+                                          ).withOpacity(0.2),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                          border: Border.all(
+                                            color: _getClassColor(
+                                              socialClass,
+                                            ).withOpacity(0.5),
+                                            width: 1,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          socialClass,
+                                          style: TextStyle(
+                                            color: _getClassColor(socialClass),
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 10,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                }).value ??
+                                const SizedBox.shrink(),
+                            if (player.currentTitle.isNotEmpty) ...[
+                              const Text(
+                                " • ",
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                              Text(
+                                player.currentTitle,
+                                style: const TextStyle(color: Colors.grey),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
                     ),
+                  ),
 
-                    // TAB 3: SHOP (REWARDS)
-                    Consumer(
-                      builder: (context, ref, child) {
-                        final rewardsAsync = ref.watch(rewardsStreamProvider);
-                        return rewardsAsync.when(
-                          data: (rewards) {
-                            if (rewards.isEmpty) {
-                              return const Center(
-                                child: Text('A loja está vazia.'),
-                              );
-                            }
-                            return ListView.builder(
-                              itemCount: rewards.length,
-                              itemBuilder: (ctx, i) =>
-                                  RewardCard(reward: rewards[i]),
-                            );
-                          },
-                          loading: () =>
-                              const Center(child: CircularProgressIndicator()),
-                          error: (e, s) => Center(child: Text('Erro: $e')),
-                        );
-                      },
+                  const SizedBox(width: 8),
+
+                  // NEW WALLET DISPLAY (Gold/Silver/Copper)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
                     ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.6),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(color: Colors.amber.withOpacity(0.3)),
+                    ),
+                    child: _buildWalletRow(player.totalCopper),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
 
-                    // TAB 4: TREASURY
-                    const TreasuryScreen(),
-                  ],
+              // COMBO INDICATOR (se ativo)
+              if (player.currentCombo > 0)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.orange, width: 2),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.local_fire_department,
+                        color: Colors.orange,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        "COMBO x${player.currentCombo}!",
+                        style: const TextStyle(
+                          color: Colors.orange,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // Barra de XP
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Text(
+                      "XP ${player.currentXP.toInt()} / ${player.xpToNextLevel.toInt()}",
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.purpleAccent,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Text(
+                    "Vitalidade 100%",
+                    style: TextStyle(fontSize: 12, color: Colors.redAccent),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: LinearProgressIndicator(
+                  value: xpPercent,
+                  minHeight: 12,
+                  backgroundColor: Colors.grey[800],
+                  color: const Color(0xFFBB86FC),
                 ),
               ),
             ],
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, stack) => Center(child: Text('Erro: $err')),
+        loading: () => const SizedBox(
+          height: 150,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+        error: (e, s) => const Text("Erro ao carregar herói"),
       ),
-      floatingActionButton: (_tabController.index == 3)
-          ? null
-          : FloatingActionButton(
-              onPressed: () {
-                if (_tabController.index == 0) {
-                  showDialog(
-                    context: context,
-                    builder: (_) => const AddMissionDialog(),
-                  );
-                } else if (_tabController.index == 1) {
-                  showDialog(
-                    context: context,
-                    builder: (_) => const AddHabitDialog(),
-                  );
-                } else if (_tabController.index == 2) {
-                  showDialog(
-                    context: context,
-                    builder: (_) => const AddRewardDialog(),
-                  );
-                }
-              },
-              child: const Icon(Icons.add),
-            ),
     );
+  }
+
+  Widget _buildWalletRow(int totalCopper) {
+    final gold = totalCopper ~/ 10000;
+    final silver = (totalCopper % 10000) ~/ 100;
+    final copper = totalCopper % 100;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (gold > 0) ...[
+          Text(
+            "$gold",
+            style: const TextStyle(
+              color: Colors.amber,
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+            ),
+          ),
+          const Icon(Icons.circle, color: Colors.amber, size: 8),
+          const SizedBox(width: 4),
+        ],
+        if (silver > 0 || gold > 0) ...[
+          Text(
+            "$silver",
+            style: const TextStyle(
+              color: Colors.grey,
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+            ),
+          ),
+          const Icon(Icons.circle, color: Colors.grey, size: 8),
+          const SizedBox(width: 4),
+        ],
+        Text(
+          "$copper",
+          style: const TextStyle(
+            color: Color(0xFFCD7F32),
+            fontWeight: FontWeight.bold,
+            fontSize: 12,
+          ),
+        ),
+        const Icon(Icons.circle, color: Color(0xFFCD7F32), size: 8),
+      ],
+    );
+  }
+
+  Widget _buildTimelineList(
+    BuildContext context,
+    WidgetRef ref,
+    List<Mission> missions,
+  ) {
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      itemCount: missions.length,
+      itemBuilder: (context, index) {
+        final mission = missions[index];
+        final isLast = index == missions.length - 1;
+
+        // Visual da Timeline
+        String timeLabel = "--:--";
+        if (mission.scheduledTime != null) {
+          timeLabel = DateFormat('HH:mm').format(mission.scheduledTime!);
+        } else {
+          // Se for "Routine", tenta pegar tempo? Por enquanto "--:--"
+        }
+
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Coluna da Hora
+              SizedBox(
+                width: 50,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 20),
+                  child: Text(
+                    timeLabel,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      color: Colors.grey[600],
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Courier', // Monospace para alinhar
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // Linha do tempo e Bolinha
+              Column(
+                children: [
+                  Container(
+                    margin: const EdgeInsets.only(top: 22),
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: mission.isCompleted
+                          ? Colors.grey
+                          : (mission.isDailyBoss
+                                ? Colors.red
+                                : Colors.purpleAccent),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFF121212),
+                        width: 2,
+                      ),
+                      boxShadow: mission.isCompleted
+                          ? null
+                          : [
+                              BoxShadow(
+                                color:
+                                    (mission.isDailyBoss
+                                            ? Colors.red
+                                            : Colors.purpleAccent)
+                                        .withOpacity(0.5),
+                                blurRadius: 6,
+                              ),
+                            ],
+                    ),
+                  ),
+                  if (!isLast)
+                    Expanded(
+                      child: Container(width: 2, color: Colors.grey[800]),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 12),
+
+              // Card da Missão
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _buildMissionCard(context, ref, mission),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMissionCard(
+    BuildContext context,
+    WidgetRef ref,
+    Mission mission,
+  ) {
+    final isDone = mission.isCompleted;
+    final color = mission.rank.color;
+    final isBoss = mission.isDailyBoss;
+
+    return Container(
+      // Remove margin bottom here because padding is handled in timeline
+      decoration: BoxDecoration(
+        color: isDone
+            ? Colors.black26
+            : const Color(0xFF2C2C2C), // Fica escuro se completou
+        borderRadius: BorderRadius.circular(12),
+        border: isBoss
+            ? Border.all(color: Colors.red, width: 2)
+            : Border.all(color: isDone ? Colors.grey : color.withOpacity(0.5)),
+        boxShadow: isBoss && !isDone
+            ? [
+                BoxShadow(
+                  color: Colors.red.withOpacity(0.2),
+                  blurRadius: 10,
+                  spreadRadius: 1,
+                ),
+              ]
+            : null,
+      ),
+      child: ListTile(
+        onTap: () {
+          ref.read(playerControllerProvider.notifier).completeMission(mission);
+        },
+        onLongPress: () {
+          showDialog(
+            context: context,
+            builder: (context) => AddMissionDialog(missionToEdit: mission),
+          );
+        },
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        leading: GestureDetector(
+          onTap: () {
+            ref
+                .read(playerControllerProvider.notifier)
+                .completeMission(mission);
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: isDone ? Colors.green : Colors.transparent,
+              border: Border.all(
+                color: isDone ? Colors.green : Colors.grey,
+                width: 2,
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: isDone
+                ? const Icon(Icons.check, size: 18, color: Colors.white)
+                : null,
+          ),
+        ),
+        title: Text(
+          isBoss ? "🐸 ${mission.title}" : mission.title,
+          style: TextStyle(
+            color: isDone
+                ? Colors.grey
+                : (isBoss ? Colors.redAccent : Colors.white),
+            decoration: isDone ? TextDecoration.lineThrough : null,
+            fontWeight: isBoss ? FontWeight.w900 : FontWeight.bold,
+          ),
+        ),
+        subtitle: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                mission.rank.name,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              "+${mission.isDailyBoss ? (mission.rank.baseXp ?? mission.xpReward) * 2 : (mission.rank.baseXp ?? mission.xpReward)} XP",
+              style: TextStyle(
+                color: isDone ? Colors.grey[700] : Colors.purpleAccent,
+                fontSize: 12,
+              ),
+            ),
+            if (mission.targetCount > 1) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.blueAccent.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: Colors.blueAccent.withOpacity(0.5)),
+                ),
+                child: Text(
+                  "${mission.currentCount}/${mission.targetCount}",
+                  style: const TextStyle(
+                    color: Colors.blueAccent,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        trailing: mission.requiresProof
+            ? IconButton(
+                icon: const Icon(Icons.mic, color: Colors.cyanAccent),
+                onPressed: () {},
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.nightlight_round, size: 80, color: Colors.grey[800]),
+          const SizedBox(height: 16),
+          const Text(
+            "Nenhuma missão ativa.",
+            style: TextStyle(color: Colors.grey, fontSize: 18),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            "Use o botão + para criar novos protocolos.",
+            style: TextStyle(color: Colors.grey, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCreatePlayerButton(BuildContext context) {
+    // Botão simples para inicializar o personagem se for a primeira vez
+    return Center(
+      child: ElevatedButton(
+        onPressed: () {
+          // Lógica rápida para criar player
+          final isar = ProviderScope.containerOf(context).read(isarProvider);
+          isar.writeTxn(() async {
+            await isar.players.put(
+              Player()
+                ..name = "O Bardo Errante"
+                ..level = 1
+                ..currentXP = 0
+                ..totalCopper = 100
+                ..avatarPath = "assets/images/classes/BardoM.png",
+            );
+          });
+        },
+        child: const Text("Criar Personagem"),
+      ),
+    );
+  }
+
+  // Helpers para cores das classes sociais
+  Color _getClassColor(String socialClass) {
+    switch (socialClass.toLowerCase()) {
+      case "camponês":
+        return Colors.brown;
+      case "mercador":
+        return Colors.cyanAccent;
+      case "nobre":
+        return Colors.purpleAccent;
+      case "soberano":
+        return Colors.amber;
+      default:
+        return Colors.grey;
+    }
   }
 }
