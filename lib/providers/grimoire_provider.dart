@@ -7,19 +7,17 @@ class GrimoireNotifier extends StateNotifier<AsyncValue<List<GrimoireEntry>>> {
   final Isar isar;
 
   GrimoireNotifier(this.isar) : super(const AsyncLoading()) {
-    loadEntries();
+    _init();
   }
 
-  Future<void> loadEntries() async {
-    try {
-      final entries = await isar.grimoireEntrys
-          .where()
-          .sortByDateDesc()
-          .findAll();
-      state = AsyncData(entries);
-    } catch (e, st) {
-      state = AsyncError(e, st);
-    }
+  void _init() {
+    isar.grimoireEntrys
+        .where()
+        .sortByDateDesc()
+        .watch(fireImmediately: true)
+        .listen((entries) {
+          state = AsyncData(entries);
+        });
   }
 
   Future<void> addEntry({
@@ -36,14 +34,16 @@ class GrimoireNotifier extends StateNotifier<AsyncValue<List<GrimoireEntry>>> {
     await isar.writeTxn(() async {
       await isar.grimoireEntrys.put(newEntry);
     });
-    loadEntries();
   }
+
+  // Alias solicitado pelo usuário para "adicionar notas"
+  Future<void> addNote(String title, String content) =>
+      addEntry(title: title, content: content);
 
   Future<void> deleteEntry(GrimoireEntry entry) async {
     await isar.writeTxn(() async {
       await isar.grimoireEntrys.delete(entry.id);
     });
-    loadEntries();
   }
 }
 

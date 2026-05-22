@@ -37,6 +37,7 @@ void main() async {
   // 3. Abre o banco de dados com os schemas definidos
   final isar = await Isar.open(
     [
+      AppSettingsSchema,
       PlayerSchema,
       GoalSchema,
       HabitSchema,

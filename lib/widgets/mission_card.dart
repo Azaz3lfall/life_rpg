@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/models.dart';
-import '../providers/mission_provider.dart';
-import '../screens/add_mission_dialog.dart';
+import '../providers/player_provider.dart';
+import '../providers/mission_provider.dart'; // Still needed for delete?
+import 'add_mission_dialog.dart';
 
 class MissionCard extends ConsumerWidget {
   final Mission mission;
@@ -11,41 +12,37 @@ class MissionCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    Color typeColor;
-    int reward;
-
-    switch (mission.type) {
-      case MissionType.Main:
-        typeColor = Colors.amber; // Gold
-        reward = 25;
-        break;
-      case MissionType.Secondary:
-        typeColor = Colors.blueAccent;
-        reward = 15;
-        break;
-      case MissionType.Bonus:
-        typeColor = Colors.purpleAccent;
-        reward = 10;
-        break;
-    }
+    // Determine visuals based on Rank
+    final color = mission.rank.color;
+    final reward = mission.xpReward; // or rank based
+    final isBoss = mission.isDailyBoss;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       color: Colors.white10,
+      shape: isBoss
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: Colors.red, width: 2),
+            )
+          : null,
       child: ListTile(
         leading: Icon(
-          Icons.star,
-          color: mission.isCompleted ? Colors.grey : typeColor,
+          isBoss ? Icons.whatshot : Icons.star,
+          color: mission.isCompleted
+              ? Colors.grey
+              : (isBoss ? Colors.red : color),
         ),
         title: Text(
-          mission.title,
+          isBoss ? "🐸 ${mission.title}" : mission.title,
           style: TextStyle(
             decoration: mission.isCompleted ? TextDecoration.lineThrough : null,
             color: mission.isCompleted ? Colors.grey : Colors.white,
+            fontWeight: isBoss ? FontWeight.bold : FontWeight.normal,
           ),
         ),
         subtitle: Text(
-          '${mission.type.name} - ${reward} Coins',
+          'Rank ${mission.rank.name} - ${reward} XP',
           style: TextStyle(
             color: mission.isCompleted ? Colors.grey : Colors.white70,
             fontSize: 12,
@@ -56,11 +53,12 @@ class MissionCard extends ConsumerWidget {
           children: [
             Checkbox(
               value: mission.isCompleted,
-              activeColor: typeColor,
+              activeColor: color,
               onChanged: (bool? value) {
+                // Use the new PlayerNotifier logic
                 ref
-                    .read(missionControllerProvider.notifier)
-                    .toggleMission(mission);
+                    .read(playerControllerProvider.notifier)
+                    .completeMission(mission);
               },
             ),
             PopupMenuButton<String>(

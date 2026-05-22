@@ -47,10 +47,10 @@ class MissionNotifier extends StateNotifier<AsyncValue<void>> {
 
   MissionNotifier(this.isar) : super(const AsyncData(null));
 
-  Future<void> addMission(String title, MissionType type) async {
+  Future<void> addMission(String title, int xpReward) async {
     final newMission = Mission()
       ..title = title
-      ..type = type
+      ..xpReward = xpReward
       ..date = DateTime.now()
       ..isCompleted = false;
 
@@ -64,37 +64,29 @@ class MissionNotifier extends StateNotifier<AsyncValue<void>> {
       final wasCompleted = mission.isCompleted;
       mission.isCompleted = !mission.isCompleted;
 
-      // If we are marking it as completed (it was false, now true)
+      // Se completou (estava false, virou true)
       if (!wasCompleted && mission.isCompleted) {
         final player = await isar.players.where().findFirst();
 
         if (player != null) {
-          int coinsReward = 0;
-          double xpReward = 0.0;
-
-          switch (mission.type) {
-            case MissionType.Main:
-              coinsReward = 25;
-              xpReward = 50.0;
-              break;
-            case MissionType.Secondary:
-              coinsReward = 15;
-              xpReward = 30.0;
-              break;
-            case MissionType.Bonus:
-              coinsReward = 10;
-              xpReward = 10.0;
-              break;
-          }
+          // Recompensa baseada na missão
+          int coinsReward = 10; // Valor fixo ou poderia vir do Hábito
 
           player.coins += coinsReward;
-          player.currentXP += xpReward;
+          player.currentXP += mission.xpReward.toDouble();
+
+          // Verifica Level UP
+          if (player.currentXP >= player.xpToNextLevel) {
+            player.currentXP -= player.xpToNextLevel;
+            player.level++;
+          }
+
           await isar.players.put(player);
         }
       }
-      // Optional: Handle removing rewards if untoggled?
-      // For now, let's keep it simple and just reward on completion.
-      // Preventing abuse can be done by checking if completion date is already set, etc.
+
+      // Se desmarcou (undo), poderíamos retirar XP, mas vamos manter simples por enquanto
+      // para evitar saldo negativo complexo.
 
       await isar.missions.put(mission);
     });

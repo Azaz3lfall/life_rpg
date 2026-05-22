@@ -1,129 +1,96 @@
-import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar/isar.dart';
-import 'isar_provider.dart'; // For isarProvider
+import 'isar_provider.dart';
 import '../models/models.dart';
-import '../models/models.dart';
-// import 'player_provider.dart'; // Unused
+import 'player_provider.dart';
 
-// Stream provider for watching habits
 final habitsStreamProvider = StreamProvider<List<Habit>>((ref) async* {
   final isar = ref.watch(isarProvider);
-
-  // Watch all habits
-  final stream = isar.habits.where().watch(fireImmediately: true);
-
-  await for (final habits in stream) {
-    yield habits;
-  }
+  yield* isar.habits.where().findAll().asStream();
+  yield* isar.habits.where().watch(fireImmediately: true);
 });
 
-class HabitController extends AsyncNotifier<void> {
-  @override
-  FutureOr<void> build() {
-    // No state to maintain directly, updates come via stream
-  }
+class HabitNotifier extends StateNotifier<AsyncValue<void>> {
+  final Isar isar;
+  final PlayerNotifier playerNotifier;
 
-  Future<void> addHabit(
-    String title, {
-    bool isPositive = true,
-    int reward = 10,
-    int penalty = 20,
+  HabitNotifier(this.isar, this.playerNotifier) : super(const AsyncData(null));
+
+  Future<void> addHabit({
+    required String title,
+    required bool isPositive,
+    int xpReward = 10,
+    int xpPenalty = 20,
+    String? triggerText,
+    List<bool>? weekDays,
   }) async {
-    final isar = ref.read(isarProvider);
-
     final newHabit = Habit()
       ..title = title
-      ..isPositive = isPositive
-      ..xpReward = reward
-      ..xpPenalty = penalty
-      ..currentStreak = 0;
+      ..type = isPositive ? HabitType.Build : HabitType.Quit
+      ..xpReward = xpReward
+      ..hpPenalty =
+          xpPenalty // Mapeando XP Penalty para HP Penalty (futuro)
+      // ..weekDays = weekDays // Removido do modelo simples
+      // ..currentStreak = 0 // Removido do modelo simples
+      ..triggerText = triggerText;
 
     await isar.writeTxn(() async {
       await isar.habits.put(newHabit);
     });
   }
 
-  Future<void> performHabit(Habit habit, bool isPositiveAction) async {
-    final isar = ref.read(isarProvider);
-    // final playerController = ref.read(playerControllerProvider.notifier); // Removed to avoid nested txn
-
-    await isar.writeTxn(() async {
-      final player = await isar.players.where().findFirst();
-
-      if (isPositiveAction) {
-        // POSITIVE ACTION (Did good habit)
-        // Check streak logic (simple daily streak)
-        final now = DateTime.now();
-        final last = habit.lastCompletedDate;
-
-        if (last != null) {
-          final difference = now.difference(last).inDays;
-          if (difference == 0 && now.day == last.day) {
-            // Already done today, increment anyway for prototype joy
-            habit.currentStreak += 1;
-          } else if (difference <= 1) {
-            // Consecutive day
-            habit.currentStreak += 1;
-          } else {
-            // Broken streak
-            habit.currentStreak = 1;
-          }
-        } else {
-          habit.currentStreak = 1;
-        }
-
-        habit.lastCompletedDate = now;
-
-        // Reward Player
-        if (player != null) {
-          player.currentXP += habit.xpReward.toDouble();
-          player.coins += (habit.xpReward / 10).floor();
-
-          // Heal HP on positive habit
-          player.currentHP = (player.currentHP + 5).clamp(0.0, player.maxHP);
-
-          await isar.players.put(player);
-        }
-      } else {
-        // NEGATIVE ACTION (Did bad habit OR reset good habit)
-        // Reset streak
-        habit.currentStreak = 0;
-        habit.lastCompletedDate = DateTime.now(); // Mark as "failed" now
-
-        // Punish Player
-        if (player != null) {
-          player.currentXP = (player.currentXP - habit.xpPenalty.toDouble())
-              .clamp(0.0, double.infinity);
-
-          // Damage HP on failure/bad habit
-          player.currentHP = (player.currentHP - 10).clamp(0.0, player.maxHP);
-
-          await isar.players.put(player);
-        }
+  Future<void> performHabit(Habit habit, bool isSuccess) async {
+    bool success = false;
+    if (habit.type == HabitType.Build) {
+      if (isSuccess) {
+        success = true;
       }
+    } else {
+      if (!isSuccess) {
+        // Failure
+      } else {
+        success = true;
+      }
+    }
 
+    // 1. Update Habit Logic (Inside Transaction)
+    await isar.writeTxn(() async {
+      // ... habit updates if any ...
+      await isar.habits.put(habit);
+    });
+
+    // 2. Update Player Logic (Outside Transaction to prevent nesting)
+    if (success) {
+      await playerNotifier.addXP(habit.xpReward.toDouble());
+    }
+  }
+
+  Future<void> editHabit(Habit habit) async {
+    await isar.writeTxn(() async {
       await isar.habits.put(habit);
     });
   }
 
   Future<void> deleteHabit(Habit habit) async {
-    final isar = ref.read(isarProvider);
     await isar.writeTxn(() async {
-      await isar.habits.delete(habit.id);
-    });
-  }
+      // 1. Apaga missões PENDENTES (não concluídas) vinculadas a este hábito
+      // As concluídas (isCompleted = true) ficam para o histórico.
+      await isar.missions
+          .filter()
+          .originHabit((q) => q.idEqualTo(habit.id))
+          .and()
+          .isCompletedEqualTo(false) // Deleta só o que falta fazer
+          .deleteAll();
 
-  Future<void> editHabit(Habit habit) async {
-    final isar = ref.read(isarProvider);
-    await isar.writeTxn(() async {
-      await isar.habits.put(habit);
+      // 2. Apaga o Hábito
+      await isar.habits.delete(habit.id);
     });
   }
 }
 
-final habitControllerProvider = AsyncNotifierProvider<HabitController, void>(
-  () {
-    return HabitController();
-  },
-);
+final habitControllerProvider =
+    StateNotifierProvider<HabitNotifier, AsyncValue<void>>((ref) {
+      final isar = ref.watch(isarProvider);
+      final playerNotifier = ref.watch(playerControllerProvider.notifier);
+      return HabitNotifier(isar, playerNotifier);
+    });

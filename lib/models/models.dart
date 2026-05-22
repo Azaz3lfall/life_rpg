@@ -2,7 +2,19 @@ import 'package:isar/isar.dart';
 import 'package:flutter/material.dart'; // Needed for Colors
 
 import '../models/item_model.dart';
+import '../models/item_model.dart';
 part 'models.g.dart';
+
+@collection
+class AppSettings {
+  Id id = Isar.autoIncrement; // Usually just 1 instance
+  bool tutorialSeen = false; // Legacy/General
+  bool tutorialDashboardSeen = false;
+  bool tutorialProfileSeen = false;
+  bool tutorialShopSeen = false;
+  bool tutorialGrimoireSeen = false;
+  bool tutorialCrystalBallSeen = false;
+}
 
 // ==========================================
 // ⚔️ RANK SYSTEM (Mission Difficulty)
@@ -82,6 +94,13 @@ class Player {
   double strength = 0;
   double intellect = 0;
   double discipline = 0;
+
+  // DOPPELGÄNGER (SHADOW SELF)
+  int shadowLevel = 1;
+  double shadowXP = 0.0;
+  // Getter for max XP logic or fixed? Using getter in provider usually, but handy here.
+  // We'll calculate it dynamically in logic, but storing it helps Isar? No need.
+  // Just store current XP and Level. Max XP is formula: level * 100 or similar.
 
   // Tesouraria (Patrimônio Total Real)
   double totalNetWorth = 0.0;
@@ -248,6 +267,9 @@ class Mission {
   MissionRank rank = MissionRank.E; // Novo sistema de Rank
 
   bool isDailyBoss = false; // "Eat That Frog"
+
+  // DOPPELGÄNGER TRACKING
+  bool hasFedShadow = false; // Se essa falha já alimentou a sombra
 
   // CONTADOR: Para hábitos de repetição (ex: beber 8 copos d'água)
   int currentCount = 0;

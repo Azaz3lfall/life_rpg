@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar/isar.dart';
 import 'package:intl/intl.dart';
+import 'package:showcaseview/showcaseview.dart';
 
 import '../providers/isar_provider.dart';
 import '../models/models.dart';
@@ -19,7 +20,6 @@ import 'about_screen.dart';
 
 import 'dungeon_creation_screen.dart';
 import 'active_dungeon_screen.dart';
-import '../providers/dungeon_provider.dart';
 
 import '../widgets/add_mission_dialog.dart';
 import 'profile_screen.dart'; // Import ProfileScreen
@@ -73,275 +73,420 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  // CHAVES PARA O TUTORIAL
+  final GlobalKey _oneAvatarKey = GlobalKey();
+  final GlobalKey _twoXpKey = GlobalKey();
+  final GlobalKey _fourFabKey = GlobalKey();
+  final GlobalKey _keyGrimoire = GlobalKey();
+  final GlobalKey _keyInventory = GlobalKey();
+  final GlobalKey _keyShop = GlobalKey();
+  final GlobalKey _keyCrystal = GlobalKey();
+  final GlobalKey _keyInfo = GlobalKey();
+
+  bool _tutorialChecked = false;
+
   @override
   void initState() {
     super.initState();
     // Check for auto-closing monthly budget on init
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(transactionControllerProvider.notifier).checkAutoClose();
+      // Tutorial check moved to builder to get correct context
     });
+  }
+
+  void _checkFirstRunAndStartTutorial(BuildContext context) async {
+    final isar = ref.read(isarProvider);
+    final settings = await isar.appSettings.where().findFirst();
+
+    // Se não tiver config (primeira vez) ou tutorial não visto:
+    if (settings == null || !settings.tutorialDashboardSeen) {
+      // Use the passed context which is consistent with ShowCaseWidget
+      ShowCaseWidget.of(context).startShowCase([
+        _oneAvatarKey,
+        _twoXpKey,
+        _keyGrimoire,
+        _keyInventory,
+        _keyShop,
+        _keyCrystal,
+        _keyInfo,
+        _fourFabKey,
+      ]);
+    }
+  }
+
+  void _completeTutorialQuest() async {
+    final isar = ref.read(isarProvider);
+
+    // Marca Dashboard como visto
+    var settings = await isar.appSettings.where().findFirst();
+    if (settings == null) {
+      settings = AppSettings()..tutorialDashboardSeen = true;
+    } else {
+      settings.tutorialDashboardSeen = true;
+      // Also set legacy flag to avoid confusion
+      settings.tutorialSeen = true;
+    }
+
+    await isar.writeTxn(() async {
+      await isar.appSettings.put(settings!);
+    });
+
+    final playerNotifier = ref.read(playerControllerProvider.notifier);
+
+    // Dá XP grátis (Apenas se for a PRIMEIRA vez geral)
+    // Para simplificar, damos XP a cada "capítulo" do tutorial completo?
+    // Vamos dar XP de 'Onboarding' aqui.
+    if (settings.tutorialProfileSeen == false) {
+      // Basic simple check
+      playerNotifier.addXP(25);
+      playerNotifier.addCoins(5);
+    }
+
+    if (mounted) {
+      showDialog(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text("🎓 Capítulo 1 Completo!"),
+          content: const Text(
+            "Você conheceu a Base de Operações.\n\nPróxima etapa: O Espelho da Alma (Perfil).\nDeseja continuar o treinamento?",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                // Fim por agora
+              },
+              child: const Text("Depois"),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ProfileScreen()),
+                );
+              },
+              child: const Text("Vamos!"),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final playerAsync = ref.watch(playerStreamProvider);
-    final missionsAsync = ref.watch(todaysMissionsProvider);
-    final diagnosisAsync = ref.watch(financialDiagnosisProvider);
-    final activeDungeon = ref.watch(activeDungeonProvider);
-
-    // Sincronizar classe social com Player (usando listen para não rebuildar)
+    // Listen must be in the build method
     ref.listen(financialDiagnosisProvider, (previous, next) {
-      next.whenData((diagnosis) {
-        // Sincronizar com player (opcional, pode ser feito em background)
-        // final socialClass = diagnosis.statusTitle;
-        // ref.read(playerControllerProvider.notifier).syncFinancialStatus(diagnosis.balance, socialClass);
-      });
+      next.whenData((diagnosis) {});
     });
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF121212), // Fundo Dark
-      body: SafeArea(
-        child: Column(
-          children: [
-            // 1. HEADER (CHARACTER SHEET)
-            _buildCharacterHeader(context, ref, playerAsync, diagnosisAsync),
+    return ShowCaseWidget(
+      onFinish: _completeTutorialQuest,
+      builder: (innerContext) {
+        // Trigger tutorial check with the inner context
+        if (!_tutorialChecked) {
+          _tutorialChecked = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _checkFirstRunAndStartTutorial(innerContext);
+          });
+        }
 
-            // 2. TÍTULO DA SEÇÃO
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    "QUEST BOARD",
-                    style: TextStyle(
-                      fontFamily:
-                          'Press Start 2P', // Se tiver a fonte, senão usa padrão
-                      fontSize: 14,
-                      color: Colors.grey,
-                      letterSpacing: 1.2,
-                    ),
+        final playerAsync = ref.watch(playerStreamProvider);
+        final missionsAsync = ref.watch(todaysMissionsProvider);
+        final diagnosisAsync = ref.watch(financialDiagnosisProvider);
+        // activeDungeon removed as unused warning
+
+        return Scaffold(
+          backgroundColor: const Color(0xFF121212),
+          body: SafeArea(
+            child: Column(
+              children: [
+                // 1. HEADER (CHARACTER SHEET)
+                Showcase(
+                  key: _oneAvatarKey,
+                  title: 'Hall do Herói',
+                  description:
+                      'Toque para ver Status, Títulos e Classe Social.',
+                  child: _buildCharacterHeader(
+                    context,
+                    ref,
+                    playerAsync,
+                    diagnosisAsync,
                   ),
-                  Row(
+                ),
+
+                // 2. TÍTULO DA SEÇÃO
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      IconButton(
-                        icon: const Icon(
-                          Icons.menu_book,
-                          color: Colors.purpleAccent,
-                        ),
-                        iconSize: 20,
-                        tooltip: "Abrir Grimório",
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const GrimoireScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.backpack,
-                          color: Colors.blueAccent,
-                        ),
-                        iconSize: 20,
-                        tooltip: "Inventário",
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const InventoryScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.store, color: Colors.amber),
-                        iconSize: 20,
-                        tooltip: "Mercador",
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const ShopScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.visibility,
-                          color: Colors.cyanAccent,
-                        ),
-                        iconSize: 20,
-                        tooltip: "Bola de Cristal",
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const CrystalBallScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.info_outline,
+                      const Text(
+                        "QUEST BOARD",
+                        style: TextStyle(
+                          fontFamily: 'Press Start 2P',
+                          fontSize: 14,
                           color: Colors.grey,
+                          letterSpacing: 1.2,
                         ),
-                        iconSize: 20,
-                        tooltip: "Sobre",
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const AboutScreen(),
+                      ),
+                      Row(
+                        children: [
+                          Showcase(
+                            key: _keyGrimoire,
+                            title: 'Grimório',
+                            description:
+                                'Seus registros de hábitos e conquistas.\nOnde você escreve sua história.',
+                            child: IconButton(
+                              icon: const Icon(
+                                Icons.menu_book,
+                                color: Colors.purpleAccent,
+                              ),
+                              iconSize: 20,
+                              tooltip: "Abrir Grimório",
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const GrimoireScreen(),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Showcase(
+                            key: _keyInventory,
+                            title: 'Inventário',
+                            description: 'Veja seus itens e equipamentos.',
+                            child: IconButton(
+                              icon: const Icon(
+                                Icons.backpack,
+                                color: Colors.blueAccent,
+                              ),
+                              iconSize: 20,
+                              tooltip: "Inventário",
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const InventoryScreen(),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Showcase(
+                            key: _keyShop,
+                            title: 'Mercador',
+                            description: 'Troque suas moedas por recompensas.',
+                            child: IconButton(
+                              icon: const Icon(
+                                Icons.store,
+                                color: Colors.amber,
+                              ),
+                              iconSize: 20,
+                              tooltip: "Mercador",
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const ShopScreen(),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Showcase(
+                            key: _keyCrystal,
+                            title: 'Oráculo',
+                            description:
+                                'Consulte a IA para ajuda e sabedoria.',
+                            child: IconButton(
+                              icon: const Icon(
+                                Icons.visibility,
+                                color: Colors.cyanAccent,
+                              ),
+                              iconSize: 20,
+                              tooltip: "Bola de Cristal",
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const CrystalBallScreen(),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Showcase(
+                            key: _keyInfo,
+                            title: 'Saber Oculto',
+                            description: 'Aprenda sobre o Dopplergänger e Nyx.',
+                            child: IconButton(
+                              icon: const Icon(
+                                Icons.info_outline,
+                                color: Colors.grey,
+                              ),
+                              iconSize: 20,
+                              tooltip: "Sobre",
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const AboutScreen(),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Sub-Header (Date & Refresh)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.purpleAccent.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.purpleAccent.withOpacity(0.3),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.calendar_today,
+                              size: 14,
+                              color: Colors.purpleAccent,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              "HOJE: ${DateFormat('dd/MM').format(DateTime.now())}",
+                              style: const TextStyle(
+                                color: Colors.purpleAccent,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.refresh, color: Colors.grey),
+                        iconSize: 18,
+                        tooltip: "Forçar atualização de missões",
+                        onPressed: () async {
+                          final isar = ref.read(isarProvider);
+                          await HabitService(isar).generateDailyMissions();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Protocolos verificados!'),
                             ),
                           );
                         },
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
+                ),
 
-            // Sub-Header (Date & Refresh)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.purpleAccent.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.purpleAccent.withOpacity(0.3),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_today,
-                          size: 14,
-                          color: Colors.purpleAccent,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          "HOJE: ${DateFormat('dd/MM').format(DateTime.now())}",
-                          style: const TextStyle(
-                            color: Colors.purpleAccent,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.refresh, color: Colors.grey),
-                    iconSize: 18,
-                    tooltip: "Forçar atualização de missões",
-                    onPressed: () async {
-                      final isar = ref.read(isarProvider);
-                      await HabitService(isar).generateDailyMissions();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Protocolos verificados!'),
-                        ),
-                      );
+                // 3. LISTA DE MISSÕES
+                Expanded(
+                  child: missionsAsync.when(
+                    data: (missions) {
+                      if (missions.isEmpty) return _buildEmptyState();
+                      return _buildTimelineList(context, ref, missions);
                     },
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (err, stack) => Center(child: Text('Erro: $err')),
                   ),
-                ],
-              ),
-            ),
-
-            // 3. LISTA DE MISSÕES
-            Expanded(
-              child: missionsAsync.when(
-                data: (missions) {
-                  if (missions.isEmpty) {
-                    return _buildEmptyState();
-                  }
-                  return _buildTimelineList(context, ref, missions);
-                },
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (err, stack) => Center(child: Text('Erro: $err')),
-              ),
-            ),
-          ],
-        ),
-      ),
-
-      // BOTÃO DE CRIAR NOVO HÁBITO
-      floatingActionButton: FloatingActionButton(
-        heroTag: "dashboard_fab",
-        backgroundColor: const Color(0xFFBB86FC),
-        child: const Icon(Icons.add, color: Colors.black),
-        onPressed: () {
-          showModalBottomSheet(
-            context: context,
-            backgroundColor: const Color(0xFF1E1E1E),
-            builder: (context) => Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.repeat, color: Colors.purpleAccent),
-                  title: const Text(
-                    "Novo Hábito (Recorrente)",
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const HabitCreationScreen(),
-                      ),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.flash_on, color: Colors.redAccent),
-                  title: const Text(
-                    "Quest Avulsa / Urgente",
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  onTap: () {
-                    Navigator.pop(context);
-                    showDialog(
-                      context: context,
-                      builder: (_) => const AddMissionDialog(),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.castle, color: Colors.redAccent),
-                  title: const Text(
-                    "Criar Dungeon (Raid)",
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const DungeonCreationScreen(),
-                      ),
-                    );
-                  },
                 ),
               ],
             ),
-          );
-        },
-      ),
+          ),
+
+          // BOTÃO DE CRIAR NOVO HÁBITO
+          floatingActionButton: Showcase(
+            key: _fourFabKey,
+            title: 'Agir',
+            description: 'Crie Hábitos, Metas ou consulte o Oráculo.',
+            child: FloatingActionButton(
+              heroTag: "dashboard_fab",
+              backgroundColor: const Color(0xFFBB86FC),
+              child: const Icon(Icons.add, color: Colors.black),
+              onPressed: () {
+                showModalBottomSheet(
+                  context: context,
+                  backgroundColor: const Color(0xFF1E1E1E),
+                  builder: (context) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(
+                        leading: const Icon(
+                          Icons.repeat,
+                          color: Colors.purpleAccent,
+                        ),
+                        title: const Text(
+                          "Novo Hábito (Recorrente)",
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const HabitCreationScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      ListTile(
+                        leading: const Icon(
+                          Icons.flash_on,
+                          color: Colors.redAccent,
+                        ),
+                        title: const Text(
+                          "Quest Avulsa / Urgente",
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        onTap: () {
+                          Navigator.pop(context);
+                          showDialog(
+                            context: context,
+                            builder: (_) => const AddMissionDialog(),
+                          );
+                        },
+                      ),
+                      ListTile(
+                        leading: const Icon(
+                          Icons.castle,
+                          color: Colors.redAccent,
+                        ),
+                        title: const Text(
+                          "Criar Dungeon (Raid)",
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const DungeonCreationScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -562,24 +707,29 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
 
               // Barra de XP
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Flexible(
-                    child: Text(
-                      "XP ${player.currentXP.toInt()} / ${player.xpToNextLevel.toInt()}",
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.purpleAccent,
+              Showcase(
+                key: _twoXpKey,
+                title: 'Sua Evolução',
+                description: 'Complete missões para ganhar XP.',
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        "XP ${player.currentXP.toInt()} / ${player.xpToNextLevel.toInt()}",
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.purpleAccent,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  const Text(
-                    "Vitalidade 100%",
-                    style: TextStyle(fontSize: 12, color: Colors.redAccent),
-                  ),
-                ],
+                    const Text(
+                      "Vitalidade 100%",
+                      style: TextStyle(fontSize: 12, color: Colors.redAccent),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 8),
               ClipRRect(

@@ -59,7 +59,7 @@ class RewardCard extends ConsumerWidget {
                       .read(rewardControllerProvider.notifier)
                       .purchaseReward(reward);
 
-                  if (context.mounted && result != null) {
+                  if (context.mounted) {
                     // Determine if success or failure based on string content for SnackBar color
                     // Simple heuristic: if starts with "Erro" or "Saldo" -> error
                     final isError =

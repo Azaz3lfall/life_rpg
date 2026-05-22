@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../providers/reward_provider.dart';
+
 import '../models/models.dart';
+import '../providers/isar_provider.dart';
 
 class AddRewardDialog extends ConsumerStatefulWidget {
   final Reward? rewardToEdit;
+
   const AddRewardDialog({super.key, this.rewardToEdit});
 
   @override
@@ -12,76 +14,84 @@ class AddRewardDialog extends ConsumerStatefulWidget {
 }
 
 class _AddRewardDialogState extends ConsumerState<AddRewardDialog> {
-  final _titleController = TextEditingController();
-  final _costController = TextEditingController(text: '50');
+  final _formKey = GlobalKey<FormState>();
+  late TextEditingController _titleController;
+  late TextEditingController _costController;
   bool _isLootBox = false;
-  final _lootItemsController = TextEditingController(); // Comma separated
 
   @override
   void initState() {
     super.initState();
-    if (widget.rewardToEdit != null) {
-      _titleController.text = widget.rewardToEdit!.title;
-      _costController.text = widget.rewardToEdit!.cost.toString();
-      _isLootBox = widget.rewardToEdit!.isLootBox;
-      if (widget.rewardToEdit!.lootBoxItems != null) {
-        _lootItemsController.text = widget.rewardToEdit!.lootBoxItems!.join(
-          ', ',
-        );
-      }
-    }
+    _titleController = TextEditingController(
+      text: widget.rewardToEdit?.title ?? '',
+    );
+    _costController = TextEditingController(
+      text: widget.rewardToEdit?.cost.toString() ?? '50',
+    );
+    _isLootBox = widget.rewardToEdit?.isLootBox ?? false;
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _costController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        widget.rewardToEdit != null ? 'Editar Item' : 'Novo Item da Loja',
+        widget.rewardToEdit == null ? 'Nova Recompensa' : 'Editar Recompensa',
       ),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _titleController,
-              decoration: const InputDecoration(
-                labelText: 'Nome do Item / Caixa',
-                hintText: 'Ex: Ingresso Cinema',
-              ),
-              autofocus: true,
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _costController,
-              decoration: const InputDecoration(
-                labelText: 'Custo (Coins)',
-                suffixText: 'Coins',
-              ),
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 16),
-            SwitchListTile(
-              title: const Text('É uma Loot Box?'),
-              subtitle: const Text('Sorteia um item aleatório'),
-              value: _isLootBox,
-              onChanged: (val) {
-                setState(() {
-                  _isLootBox = val;
-                });
-              },
-            ),
-            if (_isLootBox) ...[
-              const SizedBox(height: 16),
-              TextField(
-                controller: _lootItemsController,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _titleController,
                 decoration: const InputDecoration(
-                  labelText: 'Itens Possíveis',
-                  hintText: 'Separe por vírgula: Item A, Item B, Item C',
+                  labelText: 'Nome do Item/Recompensa',
+                  hintText: 'Ex: Café Especial, 1h de Jogo...',
                 ),
-                maxLines: 2,
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Por favor, insira um nome.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _costController,
+                decoration: const InputDecoration(
+                  labelText: 'Custo (Coins)',
+                  suffixText: '💰',
+                ),
+                keyboardType: TextInputType.number,
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Insira o valor.';
+                  }
+                  if (int.tryParse(value) == null) {
+                    return 'Valor inválido.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              SwitchListTile(
+                title: const Text('É uma Loot Box?'),
+                subtitle: const Text(
+                  'Se ativado, o item será uma "caixa surpresa" (Conceito)',
+                ),
+                value: _isLootBox,
+                onChanged: (val) => setState(() => _isLootBox = val),
               ),
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -89,49 +99,29 @@ class _AddRewardDialogState extends ConsumerState<AddRewardDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancelar'),
         ),
-        ElevatedButton(
-          onPressed: () {
-            final title = _titleController.text;
-            final cost = int.tryParse(_costController.text) ?? 50;
-
-            if (title.isNotEmpty) {
-              List<String>? lootItems;
-              if (_isLootBox && _lootItemsController.text.isNotEmpty) {
-                lootItems = _lootItemsController.text
-                    .split(',')
-                    .map((e) => e.trim())
-                    .where((e) => e.isNotEmpty)
-                    .toList();
-              }
-
-              if (widget.rewardToEdit != null) {
-                // EDIT
-                final updatedReward = widget.rewardToEdit!
-                  ..title = title
-                  ..cost = cost
-                  ..isLootBox = _isLootBox
-                  ..lootBoxItems = lootItems;
-
-                ref
-                    .read(rewardControllerProvider.notifier)
-                    .editReward(updatedReward);
-              } else {
-                // ADD
-                ref
-                    .read(rewardControllerProvider.notifier)
-                    .addReward(
-                      title,
-                      cost,
-                      isLootBox: _isLootBox,
-                      lootBoxItems: lootItems,
-                    );
-              }
-              Navigator.pop(context);
-            }
-          },
-          child: Text(widget.rewardToEdit != null ? 'Salvar' : 'Adicionar'),
-        ),
+        ElevatedButton(onPressed: _saveReward, child: const Text('Salvar')),
       ],
     );
+  }
+
+  Future<void> _saveReward() async {
+    if (_formKey.currentState!.validate()) {
+      final isar = ref.read(isarProvider);
+      final cost = int.parse(_costController.text);
+
+      await isar.writeTxn(() async {
+        final reward = widget.rewardToEdit ?? Reward();
+        reward.title = _titleController.text;
+        reward.cost = cost;
+        reward.isLootBox = _isLootBox;
+        reward.icon = _isLootBox ? '🎁' : '🛍️'; // Simple default icon logic
+
+        await isar.rewards.put(reward);
+      });
+
+      if (mounted) {
+        Navigator.pop(context);
+      }
+    }
   }
 }

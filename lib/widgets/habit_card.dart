@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/models.dart';
 import '../providers/habit_provider.dart';
-import '../screens/add_habit_dialog.dart';
+import '../screens/habit_creation_screen.dart';
 
 class HabitCard extends ConsumerWidget {
   final Habit habit;
@@ -32,6 +32,31 @@ class HabitCard extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
+                  if (habit.triggerText?.isNotEmpty ?? false)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.link,
+                            size: 12,
+                            color: Colors.white54,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              habit.triggerText!,
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 12,
+                                fontStyle: FontStyle.italic,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   Row(
                     children: [
                       Icon(
@@ -95,7 +120,7 @@ class HabitCard extends ConsumerWidget {
                       Icons.remove_circle_outline,
                       color: Colors.red,
                     ),
-                    tooltip: 'I did it... (-${habit.xpPenalty} XP)',
+                    tooltip: 'I did it... (-${habit.hpPenalty} XP)',
                     onPressed: () {
                       ref
                           .read(habitControllerProvider.notifier)
@@ -107,10 +132,12 @@ class HabitCard extends ConsumerWidget {
                   icon: const Icon(Icons.more_vert, color: Colors.white70),
                   onSelected: (value) {
                     if (value == 'edit') {
-                      showDialog(
-                        context: context,
-                        builder: (context) =>
-                            AddHabitDialog(habitToEdit: habit),
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              HabitCreationScreen(habitToEdit: habit),
+                        ),
                       );
                     } else if (value == 'delete') {
                       showDialog(
